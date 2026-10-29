@@ -198,7 +198,7 @@ class BuildingTemplateItem:
     def cell_data(self, row: int, col: int) -> 'TableCell':
         index = row * self.columns + col % self.columns
         if index >= len(self.data):
-            return ArtDerBaulNutzungCell({})
+            return ArtDerBaulNutzungCell()
         return self.data[index]
 
     def set_cell_data(self, cell_index: int, new_cell: TableCell):
@@ -266,5 +266,5 @@ class TableCellFactory:
             attr_name, value = xplan_objekt.get_attr(affected_col)
             attributes[attr_name] = value
 
-        return cell_type(attributes)
+        return cell_type.from_attributes(attributes)
 

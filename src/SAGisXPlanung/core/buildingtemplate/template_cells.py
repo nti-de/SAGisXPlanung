@@ -1,6 +1,6 @@
 import abc
 import json
-from typing import Dict, Any, List, Type
+from typing import Dict, Any, List, Type, Tuple
 
 from qgis.PyQt.QtCore import QRectF, QMarginsF
 from qgis.PyQt.QtGui import QPainter, QPainterPath, QPen, QBrush, QColor
@@ -47,31 +47,25 @@ def stroke_triangle(rect: QRectF, context: QgsRenderContext):
     painter.restore()
 
 
-class EnumJSONEncoder(json.JSONEncoder):
-    """Custom JSON encoder to handle enum values"""
-    def default(self, obj):
-        if hasattr(obj, 'value'):  # Check if it's an enum
-            return {'__enum__': f"{obj.__class__.__module__}.{obj.__class__.__name__}", 'value': obj.value}
-        return super().default(obj)
-
-
-def enum_decode_hook(dct):
-    """JSON decode hook to restore enum values"""
-    if '__enum__' in dct:
-        module_path, class_name = dct['__enum__'].rsplit('.', 1)
-        # Import the module and get the enum class
-        import importlib
-        module = importlib.import_module(module_path)
-        enum_class = getattr(module, class_name)
-        return enum_class(dct['value'])
-    return dct
-
+class InvalidCellContent(ValueError):
+    """The layer field `cell_content` cannot be read"""
 
 
 class TableCell(abc.ABC):
+    """ Cell of a Nutzungsschablone.
+
+    A cell is created from the attribute values of a BP_BaugebietsTeilFlaeche (`from_attributes`). The layer field
+    `cell_content` only holds what is painted: the text lines of each cell and its boolean `flags`. The field may come
+    from a project file of unknown origin, so it is read as plain JSON and checked strictly (`from_dict`); never decode
+    it into anything else than strings and booleans.
+    """
+
     # mysterious scaling parameter for drawing inside rect using QgsTextRenderer
     # no clue why that is even needed and why 0.1 works as a value
     FONT_SCALE = 0.1
+
+    # names of the boolean painting options of a cell, stored next to its text lines
+    flags: Tuple[str, ...] = ()
 
     _cell_registry: Dict[str, Type['TableCell']] = {}
 
@@ -80,12 +74,18 @@ class TableCell(abc.ABC):
         # Register each subclass by its class name
         TableCell._cell_registry[cls.__name__] = cls
 
-    def __init__(self, attributes: dict, text: str = ''):
-        self.text = text
-        self.attributes = attributes
+    def __init__(self, lines: List[str] = None, **flags: bool):
+        self.lines = lines or []
+        for flag in self.flags:
+            setattr(self, flag, flags.get(flag, False))
 
         self.text_format = QgsTextFormat()
         self.text_format.setSizeUnit(QgsUnitTypes.RenderUnit.RenderMillimeters)
+
+    @classmethod
+    @abc.abstractmethod
+    def from_attributes(cls, attributes: dict) -> 'TableCell':
+        """Create the cell from the attribute values of a BP_BaugebietsTeilFlaeche"""
 
     @abc.abstractmethod
     def paint(self, rect: QRectF, context: QgsRenderContext):
@@ -100,32 +100,47 @@ class TableCell(abc.ABC):
         """Convert cell to dictionary for JSON serialization"""
         return {
             'class_name': self.__class__.__name__,
-            'attributes': self.attributes,
-            'text': self.text
+            'lines': self.lines,
+            **{flag: getattr(self, flag) for flag in self.flags}
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> 'TableCell':
-        """Create cell instance from dictionary"""
-        class_name = data['class_name']
-        if class_name not in cls._cell_registry:
-            raise ValueError(f"Unknown cell class: {class_name}")
+    def from_dict(cls, data: Any) -> 'TableCell':
+        """Create cell instance from dictionary, raises InvalidCellContent if the data is not a valid cell"""
+        if not isinstance(data, dict):
+            raise InvalidCellContent(f"Cell is not an object: {data!r}")
 
-        cell_class = cls._cell_registry[class_name]
-        # Create instance with original attributes
-        return cell_class(data['attributes'])
+        cell_class = cls._cell_registry.get(data.get('class_name'))
+        if cell_class is None:
+            raise InvalidCellContent(f"Unknown cell class: {data.get('class_name')!r}")
+
+        lines = data.get('lines', [])
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise InvalidCellContent(f"Lines of a cell must be a list of strings: {lines!r}")
+
+        flags = {flag: data.get(flag, False) for flag in cell_class.flags}
+        if not all(isinstance(value, bool) for value in flags.values()):
+            raise InvalidCellContent(f"Flags of a cell must be booleans: {flags!r}")
+
+        return cell_class(lines, **flags)
 
     @staticmethod
     def serialize_cells(cells: List['TableCell']) -> str:
         """Serialize a list of TableCell objects to JSON string"""
-        cell_dicts = [cell.to_dict() for cell in cells]
-        return json.dumps(cell_dicts, cls=EnumJSONEncoder, indent=2)
+        return json.dumps([cell.to_dict() for cell in cells])
 
     @staticmethod
     def deserialize_cells(json_string: str) -> List['TableCell']:
-        """Deserialize JSON string to list of TableCell objects"""
-        cell_dicts = json.loads(json_string, object_hook=enum_decode_hook)
-        return [TableCell.from_dict(cell_dict) for cell_dict in cell_dicts]
+        """Deserialize JSON string to list of TableCell objects, raises InvalidCellContent if it cannot be read"""
+        try:
+            cells = json.loads(json_string)
+        except json.JSONDecodeError as e:
+            raise InvalidCellContent(f"Cell content is not valid JSON: {e}") from e
+
+        if not isinstance(cells, list):
+            raise InvalidCellContent("Cell content is not a list of cells")
+
+        return [TableCell.from_dict(cell_dict) for cell_dict in cells]
 
 
 class ArtDerBaulNutzungCell(TableCell):
@@ -157,24 +172,24 @@ class ArtDerBaulNutzungCell(TableCell):
         XP_BesondereArtDerBaulNutzung.SonstigesGebiet: ''
     }
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'ArtDerBaulNutzungCell':
+        text = ''
+        if attributes.get('allgArtDerBaulNutzung') is not None:
+            text += cls.nutzungsArten[attributes['allgArtDerBaulNutzung']]
+        if isinstance(attributes.get('besondereArtDerBaulNutzung'), XP_BesondereArtDerBaulNutzung):
+            text += cls.spezNutzungsArten[attributes['besondereArtDerBaulNutzung']]
 
-        self.text = ''
-        if attributes['allgArtDerBaulNutzung'] is not None:
-            self.text += self.nutzungsArten[attributes['allgArtDerBaulNutzung']]
-        self.MaxZahlWohnungen = ''
-        if isinstance(attributes['besondereArtDerBaulNutzung'], XP_BesondereArtDerBaulNutzung):
-            self.text += self.spezNutzungsArten[attributes['besondereArtDerBaulNutzung']]
+        lines = [text]
         if a := attributes.get('MaxZahlWohnungen', ''):
-            self.MaxZahlWohnungen = f'{a} Wo'
+            lines.append(f'{a} Wo')
+        return cls(lines)
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
         text_format = QgsTextFormat()
         text_format.setSizeUnit(QgsUnitTypes.RenderUnit.RenderMillimeters)
         text_format.setSize(rect.height() * self.FONT_SCALE)
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter,
-                                   [self.text, self.MaxZahlWohnungen] if self.MaxZahlWohnungen else [self.text],
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines,
                                    context, text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -183,36 +198,35 @@ class ArtDerBaulNutzungCell(TableCell):
 class ZahlVollgeschosseCell(TableCell):
     name = 'Anzahl der Vollgeschosse'
     affected_columns = ['Z', 'Zzwingend', 'Zmin', 'Zmax', 'Z_Ausn', 'Z_Staffel', 'Z_Dach']
+    flags = ('circle',)
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text_format = QgsTextFormat()
-        self.text_format.setSizeUnit(QgsUnitTypes.RenderUnit.RenderMillimeters)
-
-        self.text = ""
-        self.zwingend = False
-        self.staffel = False
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'ZahlVollgeschosseCell':
+        text = ""
+        zwingend = False
+        staffel = False
         if (Zmin := attributes.get('Zmin')) and (Zmax := attributes.get('Zmax')):
-            self.text = f"{to_roman(Zmin)}-{to_roman(Zmax)}"
+            text = f"{to_roman(Zmin)}-{to_roman(Zmax)}"
         elif Zzwingend := attributes.get('Zzwingend'):
-            self.text = f"{to_roman(Zzwingend)}"
-            self.zwingend = True
+            text = f"{to_roman(Zzwingend)}"
+            zwingend = True
         elif Z := attributes.get('Z'):
-            self.text = f"{to_roman(Z)}"
+            text = f"{to_roman(Z)}"
 
         if Z_Staffel := attributes.get('Z_Staffel'):
-            self.staffel = True
-            self.text += f" + {Z_Staffel} St."
+            staffel = True
+            text += f" + {Z_Staffel} St."
+
+        return cls([text], circle=zwingend and not staffel)
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text], context,
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
 
-        if self.zwingend and not self.staffel:
+        if self.circle:
             stroke_circle(rect, context)
 
 
@@ -220,23 +234,22 @@ class BaumasseCell(TableCell):
     name = 'Baumasse / Baumassenzahl'
     affected_columns = ['BM', 'BMZ', 'BM_Ausn', 'BMZ_Ausn']
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.BMZ = attributes.get('BMZ')
-        self.BM = attributes.get('BM')
-        self.text = [
-            f'BM {self.BM:.0f} m\N{SUPERSCRIPT THREE}' if self.BM else None,
-            f'BMZ {self.BMZ:.2f}' if self.BMZ else None,
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'BaumasseCell':
+        BMZ = attributes.get('BMZ')
+        BM = attributes.get('BM')
+        lines = [
+            f'BM {BM:.0f} m\N{SUPERSCRIPT THREE}' if BM else None,
+            f'BMZ {BMZ:.2f}' if BMZ else None,
         ]
-        self.text = list(filter(None, self.text))
+        return cls(list(filter(None, lines)))
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
-        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.text)))
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.text, context,
+        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.lines)))
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -246,33 +259,33 @@ class GrundGeschossflaecheCell(TableCell):
     name = 'Grundfläche / Geschossfläche'
     affected_columns = ['GF', 'GFmin', 'GFmax', 'GR', 'GR_Ausn']
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.GR = attributes.get('GR')
-        self.GF = attributes.get('GF')
-        self.GFmin = attributes.get('GFmin')
-        self.GFmax = attributes.get('GFmax')
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'GrundGeschossflaecheCell':
+        GR = attributes.get('GR')
+        GF = attributes.get('GF')
+        GFmin = attributes.get('GFmin')
+        GFmax = attributes.get('GFmax')
         gf_text = (
-            f'GF {self._num_format(self.GFmin)}-{self._num_format(self.GFmax)} m\N{SUPERSCRIPT TWO}'
-            if self.GFmin is not None and self.GFmax is not None
-            else f'GF {self._num_format(self.GF)} m\N{SUPERSCRIPT TWO}' if self.GF else None
+            f'GF {cls._num_format(GFmin)}-{cls._num_format(GFmax)} m\N{SUPERSCRIPT TWO}'
+            if GFmin is not None and GFmax is not None
+            else f'GF {cls._num_format(GF)} m\N{SUPERSCRIPT TWO}' if GF else None
         )
-        self.text = [
-            f'GR {self._num_format(self.GR)} m\N{SUPERSCRIPT TWO}' if self.GR else None,
+        lines = [
+            f'GR {cls._num_format(GR)} m\N{SUPERSCRIPT TWO}' if GR else None,
             gf_text
         ]
-        self.text = list(filter(None, self.text))
+        return cls(list(filter(None, lines)))
 
-    def _num_format(self, val):
+    @staticmethod
+    def _num_format(val):
         return f'{val:.2f}' if val % 1 else f'{int(val)}'
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
-        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.text)))
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.text, context,
+        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.lines)))
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -282,19 +295,18 @@ class GrundflaechenzahlCell(TableCell):
     name = 'Grundflächenzahl'
     affected_columns = ['GRZ', 'GRZmin', 'GRZmax', 'GRZ_Ausn']
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = ""
-        self.zwingend = False
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'GrundflaechenzahlCell':
+        text = ""
         if (GRZmin := attributes.get('GRZmin')) and (GRZmax := attributes.get('GRZmax')):
-            self.text = f"{GRZmin} - {GRZmax}"
+            text = f"{GRZmin} - {GRZmax}"
         elif GRZ := attributes.get('GRZ'):
-            self.text = f"{GRZ}"
+            text = f"{GRZ}"
+        return cls([text])
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text], context,
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -304,25 +316,23 @@ class GeschossflaechenzahlCell(TableCell):
     name = 'Geschossflächenzahl'
     affected_columns = ['GFZ', 'GFZmin', 'GFZmax', 'GFZ_Ausn']
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = ""
-        self.range = False
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'GeschossflaechenzahlCell':
+        # two lines (minimum, maximum) are painted as a range
         if (GFZmin := attributes.get('GFZmin')) and (GFZmax := attributes.get('GFZmax')):
-            self.text = [f"{GFZmin}", f"{GFZmax}"]
-            self.range = True
+            return cls([f"{GFZmin}", f"{GFZmax}"])
         elif GFZ := attributes.get('GFZ'):
-            self.text = f"{GFZ}"
+            return cls([f"{GFZ}"])
+        return cls()
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
 
-        if not self.range:
-            QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text], context,
+        if len(self.lines) == 1:
+            QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                        self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                        Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                        Qgis.TextLayoutMode.Rectangle)
@@ -331,14 +341,14 @@ class GeschossflaechenzahlCell(TableCell):
         else:
             rect_left = QRectF(rect.left(), rect.top(), rect.height(), rect.height())
             stroke_circle(rect_left, context)
-            QgsTextRenderer().drawText(rect_left, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text[0]], context,
+            QgsTextRenderer().drawText(rect_left, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.lines[0]], context,
                                        self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                        Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                        Qgis.TextLayoutMode.Rectangle)
 
             rect_right = QRectF(rect.right()-rect.height(), rect.top(), rect.height(), rect.height())
             stroke_circle(rect_right, context)
-            QgsTextRenderer().drawText(rect_right, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text[1]], context,
+            QgsTextRenderer().drawText(rect_right, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.lines[1]], context,
                                        self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                        Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                        Qgis.TextLayoutMode.Rectangle)
@@ -359,15 +369,14 @@ class BebauungsArtCell(TableCell):
         BP_BebauungsArt.EinzelhaeuserDoppelhaeuserHausgruppen: 'EDG'
     }
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = ""
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'BebauungsArtCell':
         if a := attributes.get('bebauungsArt'):
-            self.text = self.bebauungsart[a]
+            return cls([cls.bebauungsart[a]])
+        return cls()
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
@@ -377,7 +386,7 @@ class BebauungsArtCell(TableCell):
         triangle_rect = rect.marginsRemoved(QMarginsF(inset + width_offset, inset, inset + width_offset, inset))
         stroke_triangle(triangle_rect, context)
 
-        QgsTextRenderer().drawText(triangle_rect, 0, QgsTextRenderer.HAlignment.AlignCenter, ['', self.text], context,
+        QgsTextRenderer().drawText(triangle_rect, 0, QgsTextRenderer.HAlignment.AlignCenter, ['', *self.lines], context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -394,20 +403,19 @@ class BauweiseCell(TableCell):
         BP_Bauweise.KeineAngabe: '',
     }
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = ""
-        if a := attributes.get('bauweise'):
-            self.text = self.bauweise[a]
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'BauweiseCell':
+        if (a := attributes.get('bauweise')) and (text := cls.bauweise[a]):
+            return cls([text])
+        return cls()
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
 
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, [self.text], context,
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -437,22 +445,22 @@ class DachformCell(TableCell):
         BP_Dachform.Sonstiges: 'SDF',
     }
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = []
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'DachformCell':
+        lines = []
         if dachform := attributes.get('dachform'):
-            all_items = [self.dachform[df] for df in dachform]
+            all_items = [cls.dachform[df] for df in dachform]
             midpoint = len(all_items) // 2
-            self.text = [' '.join(all_items[:midpoint]), ' '.join(all_items[midpoint:])]
+            lines = [' '.join(all_items[:midpoint]), ' '.join(all_items[midpoint:])]
+        return cls(list(filter(None, lines)))
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
 
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, filter(None, self.text), context,
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -462,10 +470,8 @@ class DachneigungCell(TableCell):
     name = 'Dachneigung'
     affected_columns = ['dachgestaltung.DN', 'dachgestaltung.DNmin', 'dachgestaltung.DNmax', 'dachgestaltung.DNZwingend']
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = []
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'DachneigungCell':
         items_dict = {}
         if (DNmin := attributes.get('DNmin')) and (DNmax := attributes.get('DNmax')):
             for i, (low, high) in enumerate(zip(DNmin, DNmax)):
@@ -478,15 +484,16 @@ class DachneigungCell(TableCell):
 
         item_list = [items_dict[key] for key in sorted(items_dict.keys())]
         midpoint = len(item_list) // 2
-        self.text = [' '.join(item_list[:midpoint]), ' '.join(item_list[midpoint:])]
+        lines = [' '.join(item_list[:midpoint]), ' '.join(item_list[midpoint:])]
+        return cls(list(filter(None, lines)))
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
         self.text_format.setSize(rect.height() * self.FONT_SCALE)
 
-        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, filter(None, self.text), context,
+        QgsTextRenderer().drawText(rect, 0, QgsTextRenderer.HAlignment.AlignCenter, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
@@ -514,38 +521,36 @@ class BauHoeheCell(TableCell):
         XP_ArtHoehenbezug.relativEFH: 'EFH'
     }
 
-    def __init__(self, attributes: dict):
-        super().__init__(attributes)
-
-        self.text = []
-        self.bezugspunkt = attributes.get('bezugspunkt')
-        self.hoehenbezug = attributes.get('hoehenbezug')
+    @classmethod
+    def from_attributes(cls, attributes: dict) -> 'BauHoeheCell':
+        bezugspunkt = attributes.get('bezugspunkt')
+        hoehenbezug = attributes.get('hoehenbezug')
         items_dict = {}
         if (hMin := attributes.get('hMin')) and (hMax := attributes.get('hMax')):
-            for i, (bezug, low, high) in enumerate(zip(self.bezugspunkt, hMin, hMax)):
+            for i, (bezug, low, high) in enumerate(zip(bezugspunkt, hMin, hMax)):
                 if low and high:
                     items_dict[i] = f'{bezug.name or ""} {low}m - {high}m'
         if h := attributes.get('h'):
             for i, dn in enumerate(h):
                 if dn:
-                    items_dict[i] = f'{self.bezugspunkt[i].name or ""} {dn}m'
+                    items_dict[i] = f'{bezugspunkt[i].name or ""} {dn}m'
 
         for i in items_dict.keys():
-            if display_hoehenbezug := self.hoehenbezug_map[self.hoehenbezug[i]]:
+            if display_hoehenbezug := cls.hoehenbezug_map[hoehenbezug[i]]:
                 items_dict[i] += f' ü. {display_hoehenbezug}'
 
-        self.text = [items_dict[key] for key in sorted(items_dict.keys())]
-        self.text = list(filter(None, self.text))
+        lines = [items_dict[key] for key in sorted(items_dict.keys())]
+        return cls(list(filter(None, lines)))
 
     def paint(self, rect: QRectF, context: QgsRenderContext):
-        if not self.text:
+        if not self.lines:
             return
 
-        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.text)))
+        self.text_format.setSize(rect.height() * (self.FONT_SCALE / len(self.lines)))
 
         inset = context.convertToPainterUnits(0.5, QgsUnitTypes.RenderUnit.RenderMapUnits)
         rect = rect.marginsRemoved(QMarginsF(inset, inset, inset, inset))
-        QgsTextRenderer().drawText(rect, 0, Qgis.TextHorizontalAlignment.Left, self.text, context,
+        QgsTextRenderer().drawText(rect, 0, Qgis.TextHorizontalAlignment.Left, self.lines, context,
                                    self.text_format, True, QgsTextRenderer.VAlignment.AlignVCenter,
                                    Qgis.TextRendererFlags(Qgis.TextRendererFlag.WrapLines),
                                    Qgis.TextLayoutMode.Rectangle)
