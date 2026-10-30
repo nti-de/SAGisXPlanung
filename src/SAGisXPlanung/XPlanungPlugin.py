@@ -24,6 +24,7 @@ from SAGisXPlanung.gui.XPEditPreFilledObjects import XPEditPreFilledObjectsDialo
 from SAGisXPlanung.core.canvas_display import plan_to_map, load_on_canvas
 from SAGisXPlanung.gui.XPlanungDialog import XPlanungDialog
 from SAGisXPlanung.gui.widgets import DatabaseConfigPage
+from SAGisXPlanung.log_handler import teardown_logger
 from SAGisXPlanung.processing.provider import SAGisProvider
 from SAGisXPlanung.utils import createXPlanungIndicators
 
@@ -148,6 +149,10 @@ class XPlanung(QObject):
 
     def unload(self):
         """Removes the plugin menu item, icons and dialogs from QGIS GUI."""
+
+        # first, so that the log file is released even if a later step fails
+        teardown_logger()
+
         self.sagis_toolbar.removeAction(self.main_action)
         self.menu.deleteLater()
         if self.sagis_menu.isEmpty():

@@ -25,11 +25,18 @@ class QgisLogHandler(logging.Handler):
             self.handleError(record)
 
 
-def setup_logger(base_dir):
+def _plugin_logger() -> logging.Logger:
     root_module_name = __name__.partition(".")[0]
-    logger = logging.getLogger(root_module_name)
+    return logging.getLogger(root_module_name)
+
+
+def setup_logger(base_dir):
+    logger = _plugin_logger()
     logger.setLevel(logging.DEBUG)
     logger.propagate = False
+
+    if logger.handlers:
+        return
 
     formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
@@ -44,6 +51,17 @@ def setup_logger(base_dir):
     qgis_handler.setLevel(logging.WARNING)
     qgis_handler.setFormatter(formatter)
 
-    if not logger.handlers:
-        logger.addHandler(file_handler)
-        logger.addHandler(qgis_handler)
+    logger.addHandler(file_handler)
+    logger.addHandler(qgis_handler)
+
+
+def teardown_logger():
+    """Removes and closes the handlers of the plugin logger.
+
+    Must be called when the plugin is unloaded: an open log file inside the plugin folder
+    prevents QGIS from deleting the folder on Windows (uninstall, upgrade).
+    """
+    logger = _plugin_logger()
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()

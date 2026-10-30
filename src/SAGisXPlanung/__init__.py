@@ -14,7 +14,7 @@ from qgis.core import Qgis, QgsApplication
 from qgis.PyQt.uic import compiler
 
 import SAGisXPlanung
-from SAGisXPlanung.log_handler import setup_logger
+from SAGisXPlanung.log_handler import setup_logger, teardown_logger
 
 logger = logging.getLogger(__name__)
 
@@ -207,7 +207,7 @@ def classFactory(iface):
     re = check(DEPENDENCIES)
     if not re:
         # create anonymous object so that qgis can call initGui and unload without crashing
-        return type('', (object,), {"initGui": (lambda self: None), "unload": (lambda self: None)})()
+        return type('', (object,), {"initGui": (lambda self: None), "unload": (lambda self: teardown_logger())})()
 
     setup_asyncio()
     setup_sqlalchemy()
