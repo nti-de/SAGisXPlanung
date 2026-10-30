@@ -587,6 +587,7 @@ class XP_PTO(PointGeometry, XP_AbstraktesPraesentationsobjekt):
         label_settings.fieldName = "schriftinhalt"
         label_settings.drawLabels = True
         label_settings.placement = Qgis.LabelPlacement.OverPoint
+        label_settings.upsidedownLabels = Qgis.UpsideDownLabelHandling.AllowUpsideDownWhenRotationIsDefined
         label_settings.placementSettings().setOverlapHandling(Qgis.LabelOverlapHandling.AllowOverlapIfRequired)
 
         text_format = QgsTextFormat()
