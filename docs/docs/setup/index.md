@@ -12,14 +12,40 @@ Die Einrichtung von SAGis XPlanung setzt folgende Installationen voraus:
 
 Zusätzlich wird eine Internetverbindung für das Laden einiger Komponenten der Anwendung bei der Installation benötigt.
 
-Zur Installation der Anwendung stehen die in den folgenden beiden Abschnitten beschriebenen Vorgehensweise zur 
-Verfügung. Die Nutzung des Installationsprogramm steht erstmals seit der Version 1.5.0 zur Verfügung. Für die 
-Installation ab Version 2.0 ist die Installation über den QGIS Plugin Manager mithilfe der Plugin-ZIP Datei empfohlen.
+Die Einrichtung erfolgt in drei Schritten:
 
-- Community-Edition: [Installation aus QGIS Plugin Repository](install.md#installation-aus-qgis-plugin-repository)
-- Vollversion: [Installation über Plugin-Datei](install.md#installation-uber-plugin-datei)
+<div class="grid cards" markdown>
 
+-   :material-database-outline:{ .lg .middle }
 
-Zusätzlich zum QGIS-Plugin benötigt SAGis XPlanung eine PostgreSQL Datenbank.
+    **1. PostgreSQL und PostGIS installieren**
 
-- [Einrichtung einer Datenbank](database-setup.md)
+    ---
+
+    Datenbankserver installieren, auf dem SAGis XPlanung die Pläne speichert. Entfällt, wenn bereits ein
+    PostgreSQL-Server mit PostGIS zur Verfügung steht.
+
+    [:octicons-arrow-right-24: PostgreSQL und PostGIS installieren](database-setup.md#postgresql-und-postgis-installieren)
+
+-   :material-puzzle-outline:{ .lg .middle }
+
+    **2. Plugin installieren**
+
+    ---
+
+    SAGis XPlanung über den Erweiterungsmanager von QGIS installieren.
+
+    [:octicons-arrow-right-24: Community-Version](install.md#installation-aus-qgis-plugin-repository)<br>
+    [:octicons-arrow-right-24: Vollversion](install.md#installation-aus-nti-plugin-repository)
+
+-   :material-database-cog-outline:{ .lg .middle }
+
+    **3. Datenquelle einrichten**
+
+    ---
+
+    XPlan-Datenbank anlegen und als Datenquelle in SAGis XPlanung festlegen.
+
+    [:octicons-arrow-right-24: Datenquelle einrichten](database-setup.md#datenquelle-in-sagis-xplanung-einrichten)
+
+</div>

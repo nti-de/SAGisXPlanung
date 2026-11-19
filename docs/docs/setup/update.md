@@ -5,9 +5,12 @@ title: Update von SAGis XPlanung
 # Update einer bestehenden Installation
 
 !!! warning "Wichtiger Hinweis für Kunden der Vollversion"
-    Updates der Vollversion dürfen **nicht** über das offizielle QGIS Plugin Repository installiert werden, da dabei 
-    die bestehende Lizenz durch die Community-Version überschrieben wird. Die Installation/Update erfolgt 
-    ausschließlich über eine von NTI bereitgestellte Plugin-Datei.
+    Haben Sie das [NTI Plugin-Repository](install.md#installation-aus-nti-plugin-repository) eingebunden, erhalten
+    Sie Updates der Vollversion direkt im Erweiterungsmanager von QGIS und können sie dort bedenkenlos installieren.
+
+    Ohne das NTI Plugin-Repository bietet QGIS Updates nur aus dem offiziellen QGIS Plugin Repository an. Diese Updates
+    dürfen Sie **nicht** installieren, da dabei die bestehende Lizenz durch die Community-Version überschrieben wird.
+    Installieren Sie Updates in diesem Fall ausschließlich über eine von NTI bereitgestellte Plugin-Datei.
     Sollten Sie dennoch versehentlich ein Update ausgeführt haben, [kontaktieren](../general/support.md) Sie uns.
 
 
@@ -20,9 +23,26 @@ title: Update von SAGis XPlanung
 ## Plugin-Update installieren
 <div><span class="full-label">Vollversion</span></div>
 
-Nach Bereitstellung eines Updates erhalten Sie eine E-Mail mit einem Downloadlink zur aktuellen Plugin-Version als ZIP-Datei.
+### Update aus NTI Plugin-Repository (empfohlen)
 
-### Installation des Updates
+Ist das [NTI Plugin-Repository](install.md#installation-aus-nti-plugin-repository) eingebunden, prüft QGIS beim
+Start, ob eine neue Version verfügbar ist, und weist Sie darauf hin.
+
+1. QGIS öffnen
+2. Erweiterungsmanager öffnen:
+
+    ```text
+    Erweiterungen → Erweiterungen verwalten und installieren
+    ```
+
+3. Option **„Aktualisierbar“** in der Seitenleiste wählen
+4. Eintrag **SAGis XPlanung** wählen
+5. **„Erweiterung aktualisieren“** wählen
+
+### Update über Plugin-Datei
+
+Ohne NTI Plugin-Repository erhalten Sie nach Bereitstellung eines Updates eine E-Mail mit einem Downloadlink zur
+aktuellen Plugin-Version als ZIP-Datei.
 
 1. ZIP-Datei des Plugins über den Freigabelink herunterladen
 2. QGIS öffnen
@@ -36,7 +56,9 @@ Nach Bereitstellung eines Updates erhalten Sie eine E-Mail mit einem Downloadlin
 5. Heruntergeladene ZIP-Datei auswählen
 6. Installation starten
 
-Ein vorheriges Entfernen der bestehenden Plugin-Version ist nicht erforderlich. Alle Einstellungen, Konfigurationen und Daten bleiben erhalten.
+### Nach der Installation
+
+Ein vorheriges Entfernen der bestehenden Plugin-Version ist in beiden Fällen nicht erforderlich. Alle Einstellungen, Konfigurationen und Daten bleiben erhalten.
 
 !!! info
     Während der Installation können [zusätzliche Software-Bibliotheken](../general/FAQ.md#python-pakete) aktualisiert werden. Entsprechende Dialoge bitte mit **„Ja“** bestätigen.

@@ -81,6 +81,8 @@ markdown_extensions:
 
 plugins:
   - tags
+  - blog:
+      post_date_format: dd.MM.yyyy
   - search
   - offline
   - llmstxt:
@@ -107,6 +109,8 @@ plugins:
           - integrations/*.md
         Changelog:
           - changelog/*.md
+        Blog:
+          - blog/posts/*.md
 
 nav:
   - Start: index.md
@@ -114,7 +118,7 @@ nav:
       - Installation und Einrichtung:
         - setup/index.md
         - Installation: setup/install.md
-        - Einrichtung einer Datenquelle: setup/database-setup.md
+        - Einrichtung der Datenbank: setup/database-setup.md
         - Update einer Installation: setup/update.md
   - Dokumentation:
     - Anwendungsfälle:
@@ -150,5 +154,7 @@ nav:
           - FAQ: general/FAQ.md
       - Integrationen:
           - XPlanung24: integrations/xplanung24.md
+  - Blog:
+      - blog/index.md
 
 copyright: Copyright &copy; 2026 NTI Deutschland GmbH
