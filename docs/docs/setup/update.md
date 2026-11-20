@@ -95,12 +95,38 @@ Nach dem Plugin-Update und dem Neustart von QGIS kann das Datenbank-Upgrade dire
 
 ![plugin-upgrade.png](../assets/plugin-upgrade.png)
 
-Das Upgrade führt die erforderlichen SQL-Skripte automatisch im Hintergrund aus.
+4. Im folgenden Dialog prüfen, ob der Datenbankbenutzer die nötigen Rechte hat, und **„Upgrade starten“** wählen
 
-!!! warning
-    Der konfigurierte Datenbankbenutzer benötigt Berechtigungen zum Erstellen und Ändern von Tabellen und Datenbankstrukturen.
+Vor dem Upgrade prüft SAGis XPlanung, ob der konfigurierte Datenbankbenutzer das Upgrade durchführen darf, und
+zeigt das Ergebnis im Dialog an. Fehlen die Rechte, lässt sich das Upgrade nicht starten. Das Upgrade führt die
+erforderlichen SQL-Skripte automatisch im Hintergrund aus.
 
-    Neu angelegte Datenbankobjekte (z. B. Tabellen oder Sequenzen) werden standardmäßig dem ausführenden PostgreSQL-Benutzer als Owner zugewiesen. Dies sollte insbesondere bei Datenbankumgebungen mit rollenbasierten Berechtigungs- und Ownership-Konzepten berücksichtigt werden.
+### Benötigte Berechtigungen
+
+Das Upgrade ändert die Struktur der XPlan-Datenbank und gilt damit für **alle Benutzer** dieser Datenbank. Es muss
+deshalb nur einmal durchgeführt werden, und zwar mit einem Datenbankbenutzer, der
+
+- Eigentümer (Owner) der Tabellen und Aufzählungstypen der XPlan-Datenbank ist oder Mitglied der Rolle, der sie
+  gehören, und
+- im Schema der XPlan-Datenbank (in der Regel `public`) neue Tabellen anlegen darf (`CREATE`-Recht).
+
+Ein Superuser erfüllt beide Bedingungen.
+
+!!! warning "Mehrbenutzerumgebungen"
+    Arbeiten mehrere Personen mit derselben XPlan-Datenbank, führt die Datenbank-Administration das Upgrade durch,
+    z. B. mit dem Benutzer, mit dem die Datenbank angelegt wurde. Alle anderen Benutzer aktualisieren nur das Plugin
+    und starten QGIS neu, sobald das Upgrade erfolgt ist. Bis dahin meldet SAGis XPlanung beim Verbindungstest eine
+    veraltete Datenbankversion.
+
+    Benutzer ohne ausreichende Rechte sollten das Upgrade **nicht** auslösen, sondern sich an ihre
+    Datenbank-Administration wenden.
+
+!!! info "Eigentümer neuer Datenbankobjekte"
+    Neu angelegte Datenbankobjekte (z. B. Tabellen oder Sequenzen) werden standardmäßig dem ausführenden
+    PostgreSQL-Benutzer als Owner zugewiesen. Dies sollte insbesondere bei Datenbankumgebungen mit rollenbasierten
+    Berechtigungs- und Ownership-Konzepten berücksichtigt werden, z. B. indem das Upgrade mit der Rolle ausgeführt
+    wird, der auch die bestehenden Tabellen gehören, und neuen Tabellen anschließend die nötigen Rechte für die
+    übrigen Benutzer erteilt werden.
 
 <details>
 <summary>Alternativ: Upgrade über DB-Administration</summary>

@@ -1,4 +1,4 @@
-from qgis.PyQt.QtGui import QPixmap, QPainter, QColor, QIcon
+from qgis.PyQt.QtGui import QPixmap, QPainter, QColor, QIcon, QImageReader
 from qgis.PyQt.QtCore import QObject, QEvent, QSize
 
 from .palette import ApplicationColor
@@ -12,11 +12,31 @@ def load_svg(svg, color=None):
     if color is None:
         color = ApplicationColor.PrimaryText
 
+    _colorize(img, color)
+    return QIcon(img)
+
+
+def load_svg_sized(svg, size: int, color=None, device_pixel_ratio: float = 1.0) -> QIcon:
+    """Like load_svg, but renders the SVG at the size it is shown at.
+
+    load_svg rasterizes the SVG at its native size (mostly 24 px); shown larger or on a high-DPI screen, Qt scales
+    that raster up and the icon looks blurred. ``size`` is in logical pixels, ``device_pixel_ratio`` is the one of the
+    widget showing the icon (``widget.devicePixelRatioF()``).
+    """
+    pixel_size = round(size * device_pixel_ratio)
+    reader = QImageReader(svg)
+    reader.setScaledSize(QSize(pixel_size, pixel_size))
+    img = QPixmap.fromImage(reader.read())
+    _colorize(img, color if color is not None else ApplicationColor.PrimaryText)
+    img.setDevicePixelRatio(device_pixel_ratio)
+    return QIcon(img)
+
+
+def _colorize(img: QPixmap, color) -> None:
     qp = QPainter(img)
     qp.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
     qp.fillRect(img.rect(), QColor(color))
     qp.end()
-    return QIcon(img)
 
 
 class SVGButtonEventFilter(QObject):

@@ -1,5 +1,6 @@
 import asyncio
 import functools
+import html
 import logging
 import os
 import traceback
@@ -12,23 +13,30 @@ from qgis.core import QgsDataSourceUri, QgsProviderRegistry
 from qgis.utils import iface
 
 from qgis.PyQt.QtCore import QSettings, Qt, QTimer
-from qgis.PyQt.QtWidgets import QLineEdit
+from qgis.PyQt.QtWidgets import QDialog, QLineEdit
 from qgis.PyQt.QtGui import QIcon
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from SAGisXPlanung import BASE_DIR, VERSION, Session, SessionAsync
 from SAGisXPlanung.config import QgsConfig
 from SAGisXPlanung.core.connection import verify_db_connection, establish_session, IncompatibleDatabaseVersion
+from SAGisXPlanung.core.upgrade_permissions import check_upgrade_permissions
 from SAGisXPlanung.ext.spinner import loading_animation
 from SAGisXPlanung.ext.toast import Toaster
 from SAGisXPlanung.gui.style import load_svg, ApplicationColor, with_color_palette, apply_color
 from SAGisXPlanung.gui.style.styles import TabBarStyle, ModernToolButtonStyle
 from SAGisXPlanung.gui.widgets.commons import ValidationTrigger, ValidationManager, RegexValidator
 from .basepage import SettingBinding, SettingsPage
+from .database_upgrade_dialog import DatabaseUpgradeDialog
 
 logger = logging.getLogger(__name__)
+
+
+class UpgradeError(Exception):
+    """The database upgrade could not run or did not reach the expected revision (message in German, HTML)."""
 
 
 @dataclass
@@ -179,7 +187,8 @@ class DatabaseConfigPage(SettingsPage):
                 def create_schema():
                     engine = create_engine(f"postgresql://{username}:{password}@{host}:{port}/{db}")
                     with engine.begin() as conn:
-                        with open(os.path.join(BASE_DIR, f'database/create_v{VERSION}.sql')) as file:
+                        with open(os.path.join(BASE_DIR, f'database/create_v{VERSION}.sql'),
+                                  encoding='utf-8') as file:
                             conn.execute(text(file.read()))
 
                 loop = asyncio.get_event_loop()
@@ -333,27 +342,58 @@ class DatabaseConfigPage(SettingsPage):
 
     @qasync.asyncSlot()
     async def on_revision_update_clicked(self):
+        if self.database_revision.is_valid():
+            return
+
+        # apply credentials changed since the last connection test, so that the check and the upgrade use them
+        self.save_settings()
         async with loading_animation(self.ui.tab_database):
-            if self.database_revision.is_valid():
-                return
+            permissions = await asyncio.to_thread(check_upgrade_permissions, Session().get_bind())
 
+        dialog = DatabaseUpgradeDialog(permissions, self.database_revision.current_revision,
+                                       self.database_revision.expected_revision, parent=self)
+        if not await self._confirm(dialog):
+            return
+
+        async with loading_animation(self.ui.tab_database):
             try:
-                loop = asyncio.get_running_loop()
-                await loop.run_in_executor(None, self.upgrade_database_revision)
-
-                Toaster.showMessage(self, message='Datenbank erfolgreich aktualisiert!', corner=Qt.Corner.BottomRightCorner,
-                                    margin=20, icon=None, closable=False, color='#ffffff', background_color='#404040',
-                                    timeout=3000)
-                self.ui.database_version_frame.hide()
-                self.database_revision.current_revision = self.database_revision.expected_revision
-
+                await asyncio.to_thread(self.upgrade_database_revision)
             except Exception as e:
+                # no connection test afterwards: its message would replace the reason of the failure
                 apply_color(self.ui.connection_test_result_label, ApplicationColor.Error)
-                self.ui.connection_test_result_label.setText(str(e))
+                self.ui.connection_test_result_label.setText(self._upgrade_error_message(e))
                 logger.error(e)
                 logger.error(traceback.format_exc())
+                return
+
+            Toaster.showMessage(self, message='Datenbank erfolgreich aktualisiert!', corner=Qt.Corner.BottomRightCorner,
+                                margin=20, icon=None, closable=False, color='#ffffff', background_color='#404040',
+                                timeout=3000)
+            self.ui.database_version_frame.hide()
+            self.database_revision.current_revision = self.database_revision.expected_revision
 
             await self.test_connection()
+
+    @staticmethod
+    def _upgrade_error_message(error: Exception) -> str:
+        if isinstance(error, UpgradeError):
+            return str(error)
+        # str() of a database error contains the whole SQL script; show the database's own message only
+        reason = str(error.orig) if isinstance(error, DBAPIError) else str(error)
+        # the <br> makes the label detect rich text, so that the escaped reason shows as plain text
+        return f'Das Datenbank-Upgrade ist fehlgeschlagen:<br>{html.escape(reason.strip())}'
+
+    @staticmethod
+    async def _confirm(dialog: QDialog) -> bool:
+        """Shows the dialog without exec(), which would nest a second event loop inside the running qasync task."""
+        accepted = asyncio.get_running_loop().create_future()
+        dialog.accepted.connect(lambda: accepted.done() or accepted.set_result(True))
+        dialog.rejected.connect(lambda: accepted.done() or accepted.set_result(False))
+        dialog.open()
+        try:
+            return await accepted
+        finally:
+            dialog.deleteLater()
 
     def upgrade_database_revision(self):
         rev = self.database_revision.current_revision
@@ -362,15 +402,26 @@ class DatabaseConfigPage(SettingsPage):
         sql_dir = Path(BASE_DIR) / Path('database')
         migration_files = [f.stem for f in sql_dir.iterdir() if f.is_file() and '_' in f.stem]
 
+        # find all scripts before running the first, so that a missing one does not leave the upgrade half done
+        revision_sequence = self._find_revision_sequence(migration_files, rev, target_rev)
+
         engine = Session().get_bind()
         with engine.connect() as connection:
-            revision_sequence = self._find_revision_sequence(migration_files, rev, target_rev)
             for revision_file in revision_sequence:
-                with open(os.path.join(sql_dir, f'{revision_file}.sql'), 'r') as file:
+                with open(os.path.join(sql_dir, f'{revision_file}.sql'), 'r', encoding='utf-8') as file:
                     sql_content = file.read()
                     connection.execute(text(sql_content))
 
-    def _find_revision_sequence(self, sequence, start, end):
+            # each script commits itself; check that the database really reached the target revision
+            new_rev = connection.execute(text('SELECT version_num FROM alembic_version')).scalar()
+            connection.rollback()
+        if new_rev != target_rev:
+            raise UpgradeError(f'Das Datenbank-Upgrade ist fehlgeschlagen: Die Datenbank hat die Version '
+                               f'<code>{new_rev}</code> statt <code>{target_rev}</code>.')
+
+    @staticmethod
+    def _find_revision_sequence(sequence, start, end):
+        """The scripts (``<from>_<to>``) leading from revision start to end. Raises UpgradeError if one is missing."""
         result = []
         current = start
 
@@ -379,11 +430,12 @@ class DatabaseConfigPage(SettingsPage):
 
         # Continue adding items to the result until the end revision is reached
         while current != end:
-            if current in lookup:
-                result.append(lookup[current])
-                current = lookup[current].split('_')[1]
-            else:
-                break  # if there's no matching string for the current revision, exit the loop
+            if current not in lookup or lookup[current] in result:
+                raise UpgradeError(f'Für das Upgrade von Version <code>{start}</code> auf <code>{end}</code> fehlt '
+                                   f'das Skript ab Version <code>{current}</code>. Die Datenbank wurde nicht '
+                                   f'verändert. Bitte wenden Sie sich an den Support.')
+            result.append(lookup[current])
+            current = lookup[current].split('_')[1]
 
         return result
 

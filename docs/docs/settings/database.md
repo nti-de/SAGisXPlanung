@@ -38,7 +38,8 @@ Die Seite für Datenbank-Einstellungen ist in die folgenden zwei Fenster unterte
             <td markdown="span">
                 Die Version der installierten QGIS-Erweiterung benötigt eine andere Version der XPlan-Datenbank. 
                 Sollte eine veraltete Datenbankversion vorliegen, besteht die Möglichkeit mit dem Button <b>Upgrade</b>
-                die Datenbank auf den aktuellen Stand zu bringen.
+                die Datenbank auf den aktuellen Stand zu bringen. Vor dem Upgrade wird geprüft, ob der
+                Datenbankbenutzer die dafür nötigen Rechte hat.
                 <figure>
                     <img src="../assets/upgrade-db.png" alt="Datenbank-Upgrade"/>
                 </figure> 
