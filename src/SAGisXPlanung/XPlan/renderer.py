@@ -122,10 +122,11 @@ _renderer_expressions = {
     'Naturschutz': [
         ('Naturschutzgebiet', '"artDerFestlegung" LIKE \'Naturschutzgebiet\'', 'Schutzgebiet_Naturschutzgebiet_SW.svg'),
         ('Nationalpark', '"artDerFestlegung" LIKE \'Nationalpark\'', 'Schutzgebiet_Nationalpark_SW.svg'),
+        ('Biosphärenreservat', '"artDerFestlegung" LIKE \'Biosphaerenreservat\'', 'Schutzgebiet_Biosphaerenreservat_SW.svg'),
         ('Landschaftsschutzgebiet', '"artDerFestlegung" LIKE \'Landschaftsschutzgebiet\'', 'Schutzgebiet_Landschaftsschutzgebiet_SW.svg'),
         ('Naturpark', '"artDerFestlegung" LIKE \'Naturpark\'', 'Schutzgebiet_Naturpark_SW.svg'),
         ('Naturdenkmal', '"artDerFestlegung" LIKE \'Naturdenkmal\'', 'Schutzgebiet_Naturdenkmal_SW.svg'),
-        ('Geschützter Landschaftsbestandteil', '"artDerFestlegung" LIKE \'GeschuetzterLandschaftsbestandteil\'', 'Schutzgebiet_Geschuetzter_Landschaftsbestandteil_SW.svg'),
+        ('Geschützter Landschaftsbestandteil', '"artDerFestlegung" LIKE \'GeschuetzterLandschaftsBestandteil\'', 'Schutzgebiet_Geschuetzter_Landschaftsbestandteil_SW.svg'),
         ('Sonstiges', '"artDerFestlegung" LIKE \'\'', ''),
     ],
     'Wasserwirtschaft': [

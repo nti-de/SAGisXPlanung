@@ -1078,6 +1078,21 @@ nationalpark:
     - xpath: artDerFestlegung
       type: LP_KlassifizierungNaturschutzrecht
       value: 1100
+biosphaerenreservat:
+  type:
+    circle:
+      static-text: B
+      fill: white
+      stroke: black
+      stroke-width: 0.25
+  name: Biosphärenreservat
+  attribute:
+    - xpath: artDerFestlegung
+      type: XP_KlassifizSchutzgebietNaturschutzrecht
+      value: 1200
+    - xpath: artDerFestlegung
+      type: LP_KlassifizierungNaturschutzrecht
+      value: 1200
 naturdenkmal:
   type:
     circle:
