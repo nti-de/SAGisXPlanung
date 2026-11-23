@@ -85,7 +85,7 @@ except Exception as e:
 
 # =========================================================
 
-VERSION = '2.15.0'
+VERSION = '2.15.1'
 RELEASE = True
 COMPATIBLE_DB_REVISIONS = ['8a243d183d52']
 DOCS_URL = 'https://nti-de.github.io/SAGisXPlanung'

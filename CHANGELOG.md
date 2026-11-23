@@ -1,5 +1,26 @@
 ## Changelog
 
+### [2.15.1] - 23.11.2026
+
+#### Neue Funktionen
+
+- Prüfung der Datenbankberechtigungen vor dem Datenbank-Upgrade (717b0d3a, 024066b9)
+- Präsentationsobjekt und Symbol für Biosphärenreservate (4ca7dfc8)
+
+#### Veränderungen
+
+- Dokumentation zur Installation aus dem NTI Plugin-Repository (ece45b79)
+- Anpassungen an die Sicherheitsprüfung des QGIS Plugin-Repositorys (519a26dc)
+- Qt6-Kompatibilität bei verbleibenden Enum-Zugriffen (dff20e6a)
+
+#### Fehlerbehebungen
+
+- Sicherheitslücke beim Laden der Zellen von Nutzungsschablonen behoben (c84a6440)
+- Logdatei blockiert nicht mehr das Löschen des Plugin-Ordners unter Windows (a6bd83d2)
+- Gedrehte Beschriftungen von `XP_PTO` werden nicht mehr um 180° gedreht (1d412387)
+- Symbol für `GeschuetzterLandschaftsBestandteil` korrigiert (4ca7dfc8)
+
+
 ### [2.15.0] - 14.10.2026
 
 #### Veränderungen
