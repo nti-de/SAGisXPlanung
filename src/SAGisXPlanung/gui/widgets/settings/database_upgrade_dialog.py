@@ -137,7 +137,7 @@ class DatabaseUpgradeDialog(QDialog):
     def _status_message(permissions: UpgradePermissions) -> str:
         if not permissions.checked:
             return ('Die Berechtigungen konnten nicht geprüft werden. Das Upgrade ist nur als Eigentümer der '
-                    'Tabellen der XPlan-Datenbank möglich.')
+                    'Tabellen und Datenbankobjekte der XPlan-Datenbank möglich.')
 
         user = f'<b>{html.escape(permissions.user_name)}</b>'
         if permissions.sufficient:
@@ -146,7 +146,7 @@ class DatabaseUpgradeDialog(QDialog):
         reasons = []
         if permissions.missing_owners:
             owners = ', '.join(html.escape(owner) for owner in permissions.missing_owners)
-            reasons.append(f'Eigentümer der Tabellen ist: {owners}')
+            reasons.append(f'Eigentümer der Tabellen und Datenbankobjekte: {owners}')
         if not permissions.can_create:
             reasons.append('Keine Berechtigung zum Anlegen neuer Tabellen')
         details = ''.join(f'<br>&bull; {reason}' for reason in reasons)

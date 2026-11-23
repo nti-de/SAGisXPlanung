@@ -1,8 +1,14 @@
 """Checks whether the connected database user may run the database upgrade.
 
-The upgrade scripts mostly alter existing tables and enumeration types (``ALTER TABLE``, ``ALTER TYPE``) and create
-new ones. PostgreSQL allows altering an object only to its owner (or a member of the owning role) and creating
-objects only with the ``CREATE`` privilege on the schema. Superusers pass both checks.
+The upgrade scripts alter, replace and drop existing objects (``ALTER TABLE``, ``ALTER TYPE``, ``DROP TYPE``,
+``CREATE OR REPLACE FUNCTION``, ``DROP FUNCTION``, ``DROP OPERATOR``, ``CREATE INDEX`` and ``DROP TRIGGER`` on
+existing tables, ...) and create new ones. PostgreSQL has no ALTER or DROP privilege: altering, replacing or dropping
+an object is allowed to its owner (or a member of the owning role) only, creating objects requires the ``CREATE``
+privilege on the schema. Superusers pass both checks.
+
+Ownership is checked for tables, sequences, views, enumeration types, domains, functions and operators of the schema
+holding ``alembic_version``. Indexes and triggers always belong to the owner of their table and need no check of
+their own.
 """
 
 import logging
@@ -13,27 +19,35 @@ from sqlalchemy.engine import Engine
 
 logger = logging.getLogger(__name__)
 
-# Objects of extensions (e.g. PostGIS' spatial_ref_sys) are left out: the upgrade does not alter them.
+# Objects of extensions (e.g. PostGIS' spatial_ref_sys and its functions) are left out: the upgrade does not alter
+# them, and they often belong to another role than the XPlan objects.
 _PERMISSION_QUERY = text("""
 WITH xplan_schema AS (
     SELECT relnamespace AS oid FROM pg_class WHERE oid = to_regclass('alembic_version')
-), owners AS (
-    SELECT c.relowner AS owner
+), objects AS (
+    SELECT 'pg_class'::regclass AS classid, c.oid, c.relowner AS owner
     FROM pg_class c JOIN xplan_schema s ON c.relnamespace = s.oid
-    WHERE c.relkind IN ('r', 'p')
-      AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                      WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
-    UNION
-    SELECT t.typowner
+    WHERE c.relkind IN ('r', 'p', 'S', 'v', 'm')
+    UNION ALL
+    SELECT 'pg_type'::regclass, t.oid, t.typowner
     FROM pg_type t JOIN xplan_schema s ON t.typnamespace = s.oid
-    WHERE t.typtype = 'e'
-      AND NOT EXISTS (SELECT 1 FROM pg_depend d
-                      WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+    WHERE t.typtype IN ('e', 'd')
+    UNION ALL
+    SELECT 'pg_proc'::regclass, p.oid, p.proowner
+    FROM pg_proc p JOIN xplan_schema s ON p.pronamespace = s.oid
+    UNION ALL
+    SELECT 'pg_operator'::regclass, o.oid, o.oprowner
+    FROM pg_operator o JOIN xplan_schema s ON o.oprnamespace = s.oid
+), owners AS (
+    SELECT DISTINCT o.owner
+    FROM objects o
+    WHERE NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = o.classid AND d.objid = o.oid AND d.deptype = 'e')
 )
 SELECT
     current_user,
     (SELECT has_schema_privilege(current_user, s.oid, 'CREATE') FROM xplan_schema s),
-    ARRAY(SELECT DISTINCT pg_get_userbyid(o.owner) FROM owners o
+    ARRAY(SELECT pg_get_userbyid(o.owner) FROM owners o
           WHERE NOT pg_has_role(current_user, o.owner, 'USAGE') ORDER BY 1)
 """)
 

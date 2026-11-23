@@ -106,20 +106,10 @@ erforderlichen SQL-Skripte automatisch im Hintergrund aus.
 Das Upgrade ändert die Struktur der XPlan-Datenbank und gilt damit für **alle Benutzer** dieser Datenbank. Es muss
 deshalb nur einmal durchgeführt werden, und zwar mit einem Datenbankbenutzer, der
 
-- Eigentümer (Owner) der Tabellen und Aufzählungstypen der XPlan-Datenbank ist oder Mitglied der Rolle, der sie
-  gehören, und
+- Eigentümer (Owner) der Datenbankobjekte der XPlan-Datenbank ist (Tabellen, Aufzählungstypen, Funktionen,
+  Operatoren usw.) oder Mitglied der Rolle, der sie gehören, und
 - im Schema der XPlan-Datenbank (in der Regel `public`) neue Tabellen anlegen darf (`CREATE`-Recht).
 
-Ein Superuser erfüllt beide Bedingungen.
-
-!!! warning "Mehrbenutzerumgebungen"
-    Arbeiten mehrere Personen mit derselben XPlan-Datenbank, führt die Datenbank-Administration das Upgrade durch,
-    z. B. mit dem Benutzer, mit dem die Datenbank angelegt wurde. Alle anderen Benutzer aktualisieren nur das Plugin
-    und starten QGIS neu, sobald das Upgrade erfolgt ist. Bis dahin meldet SAGis XPlanung beim Verbindungstest eine
-    veraltete Datenbankversion.
-
-    Benutzer ohne ausreichende Rechte sollten das Upgrade **nicht** auslösen, sondern sich an ihre
-    Datenbank-Administration wenden.
 
 !!! info "Eigentümer neuer Datenbankobjekte"
     Neu angelegte Datenbankobjekte (z. B. Tabellen oder Sequenzen) werden standardmäßig dem ausführenden
