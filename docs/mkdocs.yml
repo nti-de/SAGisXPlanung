@@ -43,6 +43,8 @@ theme:
 extra_css:
   - stylesheets/nti.css
   - stylesheets/admonitions.css
+extra_javascript:
+  - javascripts/object-types.js
 extra:
   homepage: https://nti-group.com/de
   tags:
@@ -102,6 +104,8 @@ plugins:
           - text-*.md
         Elemente der Oberfläche:
           - elements/*.md
+        Referenz:
+          - reference/*.md
         Einstellungen:
           - settings/*.md
         Projekt und Support:
@@ -141,6 +145,8 @@ nav:
         - Datenbank: settings/database.md
         - Codelisten: settings/codelists.md
         - Darstellung: settings/symbology.md
+    - Referenz:
+        - Unterstützte Objektarten: reference/object-types.md
   - Projekt:
       - Changelog:
           - changelog/index.md

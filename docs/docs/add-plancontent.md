@@ -29,7 +29,7 @@ enthält. Dies kann ein Layer aus beliebiger Datenquelle oder auch ein Temporär
     </figure>
    
 3. Im folgenden Dialog findet die Zuordnung der gewählten Geometrien zu einem Planwerk statt. Dabei wird eine Objektart 
-   aus dem XPlanung-Objektkatalog zugewiesen. Es bestehen folgende Optionen zum Konfigurieren eines neuen Planinhalts:
+   aus dem XPlanung-Objektkatalog zugewiesen (siehe [Unterstützte Objektarten](reference/object-types.md)). Es bestehen folgende Optionen zum Konfigurieren eines neuen Planinhalts:
 
     <table>
         <tr>
